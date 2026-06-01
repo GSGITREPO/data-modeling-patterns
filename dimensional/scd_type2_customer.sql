@@ -1,0 +1,57 @@
+-- =============================================================================
+-- Slowly Changing Dimension (SCD) Type 2 — customer attribute history
+-- =============================================================================
+-- SCD Type 2 preserves history by adding a NEW row whenever a tracked attribute
+-- changes, rather than overwriting (Type 1) or keeping a single prior value
+-- (Type 3). Each row is bounded by effective/expiry dates and flagged current.
+--
+-- This lets a fact joined on customer_key reflect the customer's attributes
+-- AS THEY WERE at the time of the transaction — critical for accurate history
+-- (e.g. which region a customer belonged to when the sale happened).
+-- =============================================================================
+
+-- The dim_customer table from star_schema.sql already carries the SCD2 columns:
+--   effective_date, expiry_date, is_current
+-- Below is the load logic that maintains them.
+
+-- -----------------------------------------------------------------------------
+-- Step 1: Expire the current row when a tracked attribute has changed.
+-- Here we treat (city, region, country, customer_segment) as Type 2 attributes.
+-- -----------------------------------------------------------------------------
+-- UPDATE dim_customer d
+-- SET    expiry_date = CURRENT_DATE - 1,
+--        is_current  = FALSE
+-- FROM   staging_customer s
+-- WHERE  d.customer_id = s.customer_id
+--   AND  d.is_current  = TRUE
+--   AND (d.city             IS DISTINCT FROM s.city
+--     OR d.region           IS DISTINCT FROM s.region
+--     OR d.country          IS DISTINCT FROM s.country
+--     OR d.customer_segment IS DISTINCT FROM s.customer_segment);
+
+-- -----------------------------------------------------------------------------
+-- Step 2: Insert a new current row for changed and brand-new customers.
+-- -----------------------------------------------------------------------------
+-- INSERT INTO dim_customer (
+--     customer_key, customer_id, customer_name, email,
+--     city, region, country, customer_segment,
+--     effective_date, expiry_date, is_current)
+-- SELECT
+--     nextval('dim_customer_key_seq'),
+--     s.customer_id, s.customer_name, s.email,
+--     s.city, s.region, s.country, s.customer_segment,
+--     CURRENT_DATE, DATE '9999-12-31', TRUE
+-- FROM   staging_customer s
+-- LEFT JOIN dim_customer d
+--        ON d.customer_id = s.customer_id AND d.is_current = TRUE
+-- WHERE  d.customer_id IS NULL;   -- new, or just-expired in step 1
+
+-- -----------------------------------------------------------------------------
+-- Querying "current" vs "as-of" state:
+-- -----------------------------------------------------------------------------
+-- Current snapshot:
+--   SELECT * FROM dim_customer WHERE is_current = TRUE;
+--
+-- As-of a historical date (point-in-time):
+--   SELECT * FROM dim_customer
+--   WHERE  DATE '2026-03-15' BETWEEN effective_date AND expiry_date;

@@ -1,0 +1,22 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# SQL tooling
+*.bak
+*.log
+*.tmp
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Python (for any helper scripts)
+__pycache__/
+*.pyc
+.venv/
+venv/
